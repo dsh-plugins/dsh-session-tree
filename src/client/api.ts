@@ -1,4 +1,4 @@
-import type { SessionClient, SessionDraftAttachment, SessionPromptPart, SessionRestoredAttachment } from '@dsh-plugin/dsh-loader/client';
+import type { SessionClient, SessionDraftAttachment, SessionPromptPart, SessionRestoredAttachment } from './session-client.js';
 import type { TreeView } from '../protocol.js';
 export type { TreeView } from '../protocol.js';
 export type TreeNode = TreeView['nodes'][string];

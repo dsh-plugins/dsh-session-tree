@@ -2,13 +2,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
-import { SessionHostError, type CordisContext, type HostAPI } from '@dsh-plugin/dsh-loader';
+import { createSessionHost, SessionHostError, type HostContext } from './session-host.js';
 import { parseMutation, TreeError } from './protocol.js';
 import { TreeFiles } from './storage.js';
 import { SessionTrees } from './session-trees.js';
 
 export const name = '@dsh-plugin/dsh-session-tree';
-export const inject = ['dshLoader', 'sessions', 'agents', 'sessionController', 'sessionPersistence', 'llm', 'attachments'];
+export const inject = ['sessions', 'agents', 'sessionController', 'sessionPersistence', 'llm', 'attachments'];
 
 /** 插件存储位于独立数据目录；请求上限包含图片的 base64 编码。 */
 export interface Config {
@@ -19,6 +19,17 @@ export interface Config {
 interface Attachments {
   readImage(reference: Record<string, unknown>, signal?: AbortSignal): Promise<{ data: Uint8Array }>;
   readFileStream(reference: Record<string, unknown>, signal?: AbortSignal): AsyncIterable<Uint8Array>;
+}
+
+interface WebServerRoute {
+  kind: 'exact' | 'prefix';
+  path: string;
+  auth?: 'required' | 'anonymous' | 'deny';
+  handler: (request: IncomingMessage, response: ServerResponse, peer?: { principal?: { kind?: string } }) => void | Promise<void>;
+}
+
+interface WebServerService {
+  register(route: WebServerRoute): () => void;
 }
 
 function json(response: ServerResponse, status: number, value: unknown): void {
@@ -51,8 +62,7 @@ async function body(request: IncomingMessage, maximum: number): Promise<unknown>
 }
 
 /** 以官方鉴权保护树操作，插件只接受会话身份和节点身份。 */
-export async function apply(ctx: CordisContext, config: Config = {}): Promise<void> {
-  const loader = ctx.get('dshLoader') as HostAPI;
+export async function apply(ctx: HostContext, config: Config = {}): Promise<void> {
   const maximum = config.maxRequestBytes ?? 32 * 1024 * 1024;
   if (!Number.isSafeInteger(maximum) || maximum <= 0) {
     throw new Error('maxRequestBytes 必须是正整数。');
@@ -60,7 +70,13 @@ export async function apply(ctx: CordisContext, config: Config = {}): Promise<vo
   const configuredHome = process.env.DSH_HOME?.trim();
   const home = configuredHome ? resolve(configuredHome.startsWith('~') ? join(homedir(), configuredHome.slice(1)) : configuredHome) : join(homedir(), '.dsh');
   const files = new TreeFiles(config.dataDirectory ?? join(home, 'data', 'dsh-session-tree', 'sessions'));
-  await loader.sessions.ready;
+  const sessions = createSessionHost(ctx);
+  try {
+    await sessions.ready;
+  } catch (error) {
+    sessions.dispose();
+    throw error;
+  }
   const report = (message: string, error: unknown) => {
     if (ctx.logger?.error) {
       ctx.logger.error(message, error);
@@ -68,7 +84,7 @@ export async function apply(ctx: CordisContext, config: Config = {}): Promise<vo
       console.error(`[dsh-session-tree] ${message}`, error);
     }
   };
-  const trees = new SessionTrees(loader, files, report);
+  const trees = new SessionTrees(sessions, files, report);
   const attachments = ctx.get('attachments') as Attachments;
   const requests = new Set<Promise<void>>();
   const aborts = new Set<AbortController>();
@@ -151,14 +167,35 @@ export async function apply(ctx: CordisContext, config: Config = {}): Promise<vo
     void task.finally(() => { requests.delete(task); });
     return task;
   };
-  ctx.effect(() => {
-    const off = loader.web.registerOwner({ kind: 'prefix', path: '/_dsh/session-tree', handler });
-    return () => {
-      off();
-      for (const controller of aborts) {
-        controller.abort();
+  const mountRoute = (web: WebServerService): (() => void) => web.register({
+    kind: 'prefix',
+    path: '/_dsh/session-tree',
+    auth: 'required',
+    handler: (request, response, peer) => {
+      if (peer?.principal?.kind !== 'owner') {
+        json(response, 403, { ok: false, error: { code: 'forbidden', message: '只有会话所有者可以操作会话树。' } });
+        return;
       }
-      return Promise.all([...requests]).then(() => trees.dispose());
-    };
+      return handler(request, response);
+    },
+  });
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['webServer'], scope => {
+      const web = scope.get('webServer') as WebServerService | undefined;
+      if (web) {
+        scope.effect(() => mountRoute(web));
+      }
+    });
+  } else {
+    const web = ctx.get('webServer') as WebServerService | undefined;
+    if (web) {
+      ctx.effect(() => mountRoute(web));
+    }
+  }
+  ctx.effect(() => () => {
+    for (const controller of aborts) {
+      controller.abort();
+    }
+    return Promise.all([...requests]).then(() => trees.dispose()).finally(() => { sessions.dispose(); });
   });
 }

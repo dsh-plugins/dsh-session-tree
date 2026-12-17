@@ -1,23 +1,21 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { getSessionClient, SESSION_CLIENT_SERVICE, Scrollbar, type SessionClient, type SessionMessageProps, type SessionPromptPart } from '@dsh-plugin/dsh-loader/client';
+import { Scrollbar } from '@dsh-plugin/dsh-ui-components';
+import { createSessionClient, type SessionClient, type SessionPromptPart } from './session-client.js';
 import { TreeStore, errorText, type MessageDraft, type TreeNode, type TreeState } from './api.js';
 import styleText from './style.css';
 
 export const name = '@dsh-plugin/dsh-session-tree';
-export const inject = ['dshLoaderUi', SESSION_CLIENT_SERVICE, 'slots', 'sessions', 'conversation', 'connection'];
+export const inject = ['slots', 'sessions', 'conversation', 'connection'];
 
 interface ClientContext {
   get(name: string): unknown;
-  effect(effect: () => (() => void)): unknown;
+  effect(effect: () => (() => void) | void): unknown;
 }
 
-/** 将消息树交互注册到 loader 的会话扩展接口。 */
+/** 将消息树交互注册到 DSH 0.3.0-rc.3 官方插槽与会话服务。 */
 export function apply(ctx: ClientContext): void {
-  const client = getSessionClient(ctx);
-  if (!client) {
-    throw new Error('会话树需要 loader 在官方 Chat 初始化前安装会话扩展，请检查插件加载顺序。');
-  }
+  const client = createSessionClient(ctx);
   ctx.effect(() => {
     const style = document.createElement('style');
     style.dataset.plugin = name;
@@ -29,7 +27,7 @@ export function apply(ctx: ClientContext): void {
   function storeFor(sessionId: string): TreeStore {
     let store = stores.get(sessionId);
     if (!store) {
-      store = new TreeStore(sessionId, client!);
+      store = new TreeStore(sessionId, client);
       stores.set(sessionId, store);
     }
     return store;
@@ -38,10 +36,34 @@ export function apply(ctx: ClientContext): void {
     const store = storeFor(sessionId);
     return [store, React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)];
   }
-  function Message(props: SessionMessageProps): React.ReactElement {
-    const [store, state] = useTree(props.sessionId);
-    const node = Object.values(state.tree?.nodes ?? {}).find(item => item.messageId === props.messageId);
-    const draft = node && state.edits[node.id];
+  function EditDialog({ store, node, draft, disabled, onClose }: {
+    store: TreeStore; node: TreeNode; draft: MessageDraft; disabled: boolean; onClose(): void;
+  }): React.ReactElement {
+    const dialog = React.useRef<HTMLDivElement>(null);
+    const title = React.useId();
+    React.useEffect(() => {
+      dialog.current?.focus();
+    }, []);
+    return <div className="dsh-tree-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !draft.sending) { onClose(); } }}>
+      <div className="dsh-tree-dialog" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={title}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!draft.sending) {
+              onClose();
+            }
+          }
+        }}>
+        <header><h2 id={title}>编辑消息</h2><button type="button" disabled={draft.sending} onClick={onClose} aria-label="关闭编辑">×</button></header>
+        <InlineEditor client={client} store={store} node={node} draft={draft} disabled={disabled} onClose={onClose} />
+      </div>
+    </div>;
+  }
+  function UserActions({ sessionId, messageId }: { sessionId: string; messageId: string }): React.ReactNode {
+    const [store, state] = useTree(sessionId);
+    const node = Object.values(state.tree?.nodes ?? {}).find(item => item.messageId === messageId);
+    const draft = node ? state.edits[node.id] : undefined;
     const editButton = React.useRef<HTMLButtonElement>(null);
     const restoreEditFocus = React.useRef(false);
     React.useLayoutEffect(() => {
@@ -50,16 +72,20 @@ export function apply(ctx: ClientContext): void {
         editButton.current?.focus();
       }
     }, [draft]);
+    if (!node || node.role !== 'user') {
+      return null;
+    }
     const disabled = state.mutating || state.running || state.tree?.busy === true;
-    return <div className={`dsh-tree-message${node && props.role === 'user' && !draft ? ' dsh-tree-message-user' : ''}`} data-tree-message-id={props.messageId}>
-      {draft && node ? <InlineEditor client={client!} store={store} node={node} draft={draft}
-        disabled={disabled} onClose={() => { restoreEditFocus.current = true; store.closeEdit(node.id); }} /> : props.original}
-      {node && props.role === 'user' && !draft && <div className="dsh-tree-actions">
-        <button type="button" ref={editButton} disabled={disabled} aria-label="编辑消息" title={disabled ? busyHint : '编辑并创建同级分支'} onClick={() => { store.beginEdit(node.id, props.content); }}><Icon kind="edit" /></button>
-        <RecallButton store={store} state={state} node={node} />
-        <Branches store={store} state={state} node={node} />
-      </div>}
-    </div>;
+    const content = Array.isArray(node.message.content) ? node.message.content as readonly Record<string, unknown>[] : [];
+    return <span className="dsh-tree-actions dsh-tree-user-actions">
+      <button type="button" ref={editButton} disabled={disabled} aria-label="编辑消息" title={disabled ? busyHint : '编辑并创建同级分支'} onClick={() => { store.beginEdit(node.id, content); }}><Icon kind="edit" /></button>
+      <RecallButton store={store} state={state} node={node} />
+      <Branches store={store} state={state} node={node} />
+      {draft && createPortal(
+        <EditDialog store={store} node={node} draft={draft} disabled={disabled} onClose={() => { restoreEditFocus.current = true; store.closeEdit(node.id); }} />,
+        document.body,
+      )}
+    </span>;
   }
   function AssistantActions({ sessionId, messageId }: { sessionId: string; messageId: string }): React.ReactNode {
     const [store, state] = useTree(sessionId);
@@ -104,7 +130,7 @@ export function apply(ctx: ClientContext): void {
     </span>;
   }
   const release = [
-    client.registerMessageExtension({ id: name, Message, forkedTurnLabels: { label: '分支前的处理记录', duration: '分支前的处理记录，用时 ' } }),
+    client.registerUserActions(name, UserActions),
     client.registerAssistantActions(name, AssistantActions),
     client.registerComposerDock(name, Dock),
     client.registerHeaderAction(name, Header),
@@ -116,6 +142,7 @@ export function apply(ctx: ClientContext): void {
     for (const store of stores.values()) {
       store.dispose();
     }
+    client.dispose();
   });
 }
 

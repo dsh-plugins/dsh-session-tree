@@ -1,4 +1,4 @@
-import type { HostAPI, SessionChange, SessionExclusive, SessionsAPI, SessionSnapshot as HostSnapshot } from '@dsh-plugin/dsh-loader';
+import type { SessionChange, SessionExclusive, SessionsAPI, SessionSnapshot as HostSnapshot } from './session-host.js';
 import { importSession, exportSession, syncSession, retryNode, editUserNode } from './event-codec.js';
 import { appendNode, cloneValue, getActivePath, hardRemove, nextNodeId, selectNode, softRewind, type TreeDocument, type TreeNode } from './tree.js';
 import { TreeError, treeView, type TreeMutation, type TreeView, type RecalledDraft } from './protocol.js';
@@ -38,12 +38,10 @@ export class SessionTrees {
   private readonly entries = new Map<string, Entry>();
   private readonly queues = new Map<string, Promise<void>>();
   private readonly errors = new Map<string, Error>();
-  private readonly sessions: SessionsAPI;
   private readonly stop: () => void;
   private closed = false;
 
-  constructor(loader: HostAPI, readonly files: TreeFiles, private readonly report: (message: string, error: unknown) => void) {
-    this.sessions = loader.sessions;
+  constructor(private readonly sessions: SessionsAPI, readonly files: TreeFiles, private readonly report: (message: string, error: unknown) => void) {
     this.stop = this.sessions.watch(change => this.onChange(change));
   }
 

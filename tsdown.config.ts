@@ -23,7 +23,11 @@ export default defineConfig({
       }
     },
   }],
-  external: ['react', 'react-dom', 'react/jsx-runtime', '@dsh-plugin/dsh-loader/client'],
+  deps: {
+    neverBundle: ['react', 'react-dom', 'react/jsx-runtime'],
+    alwaysBundle: (id: string) => !['react', 'react-dom', 'react/jsx-runtime'].includes(id),
+    onlyBundle: false,
+  },
   define: { 'process.env.NODE_ENV': JSON.stringify('production') },
   outputOptions: {
     entryFileNames: 'client.js',

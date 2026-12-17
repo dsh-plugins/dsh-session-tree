@@ -9,7 +9,6 @@
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
   "exports": {
-    "./loader-check": "./loader-check.mjs",
     ".": { "types": "./lib/index.d.ts", "default": "./lib/index.js" },
     "./client": "./lib/client.js",
     "./package.json": "./package.json",
@@ -17,32 +16,38 @@
     "./icon": "./icon.svg"
   },
   "files": [
-    "loader-check.mjs","lib", "cordis.patch.yml", "README.md", "docs", "locale", "icon.svg", "LICENSE"],
+    "lib", "cordis.patch.yml", "README.md", "docs", "locale", "icon.svg", "LICENSE"],
   "scripts": {
     "typecheck": "tsc --noEmit && tsc -p tsconfig.client.json --noEmit",
     "build": "tsc && tsdown --config tsdown.config.ts",
     "test": "tsx --test tests/*.test.ts"
   },
-  "engines": { "node": ">=24.9.0", "dsh": "0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || >=0.2.3-alpha.2 <0.2.4-0" },
+  "engines": { "node": "^24.22.3 || >=26.13.1", "dsh": "^0.3.0-rc.3" },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {
       "platform": "web",
-      "inject": ["@dsh-plugin/dsh-loader"],
-      "external": ["@dsh-plugin/dsh-loader/client"]
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ]
     }
   },
-  "peerDependencies": { "@dsh-plugin/dsh-loader": "^2.0.0-dev.45572825995" },
+  "peerDependencies": { "@deepseek-ai/cordis": "^4.2.1" },
   "devDependencies": {
-    "@dsh-plugin/dsh-loader": "2.0.0-dev.45572825995",
-    "@types/node": "^26.2.0",
-    "@types/react": "^18.3.31",
-    "@types/react-dom": "^18.3.7",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "tsdown": "^0.22.2",
+    "@deepseek-ai/cordis": "4.2.1",
+    "@dsh-plugin/dsh-ui-components": "^0.2.0",
+    "@types/node": "^24.13.3",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsdown": "^0.22.14",
     "tsx": "^4.20.0",
-    "typescript": "^7.0.2"
+    "typescript": "^5.9.3"
   },
   "license": "MIT"
 }

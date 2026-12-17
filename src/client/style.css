@@ -47,4 +47,6 @@
 .dsh-tree-dialog .dsh-tree-node{display:flex;align-items:center;gap:8px;flex:1;min-width:0;border:0;background:transparent;text-align:start}
 .dsh-tree-role{font-size:12px;color:var(--color-text-3);flex-shrink:0}
 .dsh-tree-preview{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.dsh-tree-user-actions{display:inline-flex;align-items:center;gap:6px}
+.dsh-tree-dialog .dsh-tree-editor{margin:0;border:0;border-radius:0}
 @media(max-width:600px){.dsh-tree-backdrop{padding-left:12px;padding-right:12px}.dsh-tree-editor-hint{flex-basis:100%;order:1}}
