@@ -1,6 +1,45 @@
 /** 将会话生命周期、消息入口与模型请求协调封装在插件宿主侧，适配 DSH 0.3.0-rc.3。 */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+
+function hostModuleLoaders(): NodeRequire[] {
+  const entry = process.argv[1];
+  if (!entry) return [];
+  const loaders: NodeRequire[] = [];
+  const tryAdd = (file: string): NodeRequire | undefined => {
+    try {
+      const req = createRequire(realpathSync(file));
+      loaders.push(req);
+      return req;
+    } catch {
+      return undefined;
+    }
+  };
+  const root = tryAdd(entry);
+  if (root) {
+    for (const pkg of ['@deepseek-ai/dsh-base/package.json', '@deepseek-ai/dsh-web-app/package.json']) {
+      try { tryAdd(root.resolve(pkg)); } catch { /* Optional bundle outside current host layout. */ }
+    }
+  }
+  return loaders;
+}
+
+async function importHostModule(specifier: string): Promise<Record<string, any>> {
+  try {
+    return await import(specifier) as Record<string, any>;
+  } catch (error) {
+    if ((error as { code?: unknown } | undefined)?.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+    for (const req of hostModuleLoaders()) {
+      let resolved: string;
+      try { resolved = req.resolve(specifier); } catch { continue; }
+      return await import(pathToFileURL(resolved).href) as Record<string, any>;
+    }
+    throw error;
+  }
+}
 import { ownedScope } from './lifecycle.js';
 import { patchSlot } from './patch.js';
 import { encodeSessionSnapshot, readStoredSession, replaceStoredSession, type SessionCodec, type SessionPersistence } from './session-storage.js';
@@ -411,7 +450,7 @@ export function createSessionHost(ctx: HostContext, options: SessionsOptions = {
   }
 
   async function install(): Promise<void> {
-    const load = options.importModule ?? (async (specifier: string) => import(specifier) as Promise<RecordValue>);
+    const load = options.importModule ?? importHostModule;
     const [agent, llm, session, sessionStore, catalog, controllerExports, cordis] = await Promise.all([
       options.modules?.agent ?? load('@deepseek-ai/dsh-agent'),
       options.modules?.llm ?? load('@deepseek-ai/dsh-llm'),
