@@ -11,14 +11,13 @@
 
 ## 安装与运行
 
-在 DSH `0.2.2-rc.1` 至 `0.2.2-rc.5` 或 `0.2.3-alpha.2` 中先启用 loader，再安装会话树开发版：
+在 DSH `0.4.1-alpha.1` 中安装会话树开发版：
 
 ```sh
-dsh plugin --profile web add @dsh-plugin/dsh-loader@next
 dsh plugin --profile web add @dsh-plugin/dsh-session-tree@next
 ```
 
-安装后重启目标宿主，让 loader 在聊天和会话初始化前安装适配。缺少生命周期句柄的旧活动会话会拒绝改写。历史验证记录见 [验证说明](docs/VERIFICATION.md)。开发使用 Node.js 24 与 pnpm 11.17.0，依次运行 `pnpm install --frozen-lockfile`、`pnpm run typecheck`、`pnpm run build` 和 `pnpm test`。
+安装后重启目标宿主。缺少生命周期句柄的旧活动会话会拒绝改写。历史验证记录见 [验证说明](docs/VERIFICATION.md)。开发使用 Node.js 24 与 pnpm 11.17.0，依次运行 `pnpm install --frozen-lockfile`、`pnpm run typecheck`、`pnpm run build` 和 `pnpm test`。
 
 ## 数据
 
